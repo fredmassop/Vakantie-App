@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#12303b">
+<title>Goedkope vluchten</title>
+<style>
+:root{--inkt:#12303b;--zacht:#5d7480;--lijn:#d5e0e6;--vlak:#f3f7f9;--accent:#0a7e8c;--deal:#e8a100;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--vlak);color:var(--inkt);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--inkt);color:#fff;padding:18px 16px 16px}
+header h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-.01em}
+header p{margin:4px 0 0;color:#a9c3cd;font-size:14px}
+main{max-width:720px;margin:0 auto;padding:14px 14px 40px}
+fieldset{border:1px solid var(--lijn);background:#fff;border-radius:10px;margin:0 0 12px;padding:10px 12px 12px}
+legend{font-weight:600;font-size:14px;padding:0 6px}
+.luchthavens{display:flex;flex-wrap:wrap;gap:6px 14px}
+.land{flex:1 1 150px}
+.land b{display:block;font-size:13px;color:var(--zacht);margin:2px 0 4px;font-weight:600}
+.land label{display:block;padding:3px 0;font-size:15px}
+.rij2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label.veld{display:block;font-size:13px;color:var(--zacht)}
+select,input[type=text],input[type=password],input[type=number]{width:100%;padding:10px;border:1px solid var(--lijn);border-radius:8px;font:inherit;background:#fff;color:var(--inkt);margin-top:3px}
+.vink{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:15px}
+button{font:inherit;border:0;border-radius:10px;padding:13px;font-weight:700;cursor:pointer}
+#zoek{width:100%;background:var(--accent);color:#fff;font-size:17px}
+#zoek:disabled{background:#9db8be}
+:focus-visible{outline:3px solid var(--deal);outline-offset:2px}
+#status{margin:12px 2px;font-size:14px;color:var(--zacht);min-height:20px}
+#status.fout{color:#b3261e}
+ul{list-style:none;margin:0;padding:0}
+.rij{position:relative;display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:11px 12px;border-bottom:1px solid var(--lijn);background:#fff;overflow:hidden}
+.rij:first-child{border-radius:10px 10px 0 0}.rij:last-child{border-radius:0 0 10px 10px;border-bottom:0}
+.bar{position:absolute;inset:0 auto 0 0;background:#dff0f2;z-index:0}
+.rij.top .bar{background:#fbeccb}
+.rij>*:not(.bar){position:relative;z-index:1}
+.plaats{font-size:17px}.plaats small{color:var(--zacht);margin-left:6px}
+.prijs{grid-row:1/3;grid-column:2;align-self:center;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;text-align:right}
+.info{font-size:13px;color:var(--zacht);display:flex;flex-wrap:wrap;gap:2px 12px}
+.alt{font-size:12px;color:var(--zacht)}
+.rij a{grid-column:1/3;justify-self:start;font-size:13px;color:var(--accent);font-weight:600;padding:4px 0;text-decoration:none}
+.rij a:hover{text-decoration:underline}
+.noot{font-size:13px;color:var(--zacht);margin-top:14px}
+details{font-size:14px;margin-bottom:12px;color:var(--zacht)}
+summary{cursor:pointer;font-weight:600;color:var(--inkt)}
+details p{margin:8px 0}
+@media (prefers-reduced-motion:no-preference){button{transition:background .15s}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Goedkope vluchten</h1>
+  <p>Waar kun je goedkoop naartoe, vanaf Nederland, België of Duitsland?</p>
+</header>
+<main>
+  <details id="uitleg">
+    <summary>Token nodig (eenmalig)</summary>
+    <p>Maak een gratis account op travelpayouts.com, kopieer je API-token (Developers, API) en plak die hieronder. De token blijft alleen in deze browser staan.</p>
+  </details>
+
+  <fieldset>
+    <legend>Token</legend>
+    <input type="password" id="token" placeholder="Travelpayouts API-token" autocomplete="off" aria-label="Travelpayouts API-token">
+  </fieldset>
+
+  <fieldset>
+    <legend>Vertrek vanaf</legend>
+    <div class="luchthavens" id="luchthavens"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Reis</legend>
+    <div class="rij2">
+      <label class="veld">Soort
+        <select id="soort"><option value="enkel">Enkele reis</option><option value="retour">Retour</option></select>
+      </label>
+      <label class="veld">Vertrek in
+        <select id="maand"></select>
+      </label>
+      <label class="veld">Maximumprijs (€)
+        <input type="number" id="max" inputmode="numeric" min="0" placeholder="geen limiet">
+      </label>
+    </div>
+    <label class="vink"><input type="checkbox" id="direct"> Alleen directe vluchten</label>
+  </fieldset>
+
+  <button id="zoek">Zoek goedkoopste bestemmingen</button>
+  <div id="status" role="status" aria-live="polite"></div>
+  <ul id="lijst"></ul>
+  <p class="noot" id="noot" hidden>Prijzen komen uit recente zoekopdrachten van reizigers en zijn tot ongeveer 7 dagen oud. Controleer de actuele prijs via de link bij elke vlucht.</p>
+</main>
+
+<script>
+(function(){
+  var API='https://api.travelpayouts.com/aviasales/v3/prices_for_dates?';
+  var NAMEN='https://api.travelpayouts.com/data/en/cities.json';
+  var LUCHTHAVENS={
+    'Nederland':[['AMS','Amsterdam'],['EIN','Eindhoven'],['RTM','Rotterdam'],['MST','Maastricht'],['GRQ','Groningen']],
+    'België':[['BRU','Brussel'],['CRL','Charleroi'],['ANR','Antwerpen'],['OST','Oostende']],
+    'Duitsland':[['DTM','Dortmund'],['DUS','Düsseldorf'],['NRN','Weeze']]
+  };
+  var $=function(s){return document.querySelector(s);};
+  var namen=null;
+
+  function bewaar(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+  function lees(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function status(t,fout){var el=$('#status');el.textContent=t;el.className=fout?'fout':'';}
+
+  // Formulier opbouwen
+  var opgeslagen=null;try{opgeslagen=JSON.parse(lees('vlOrigins')||'null');}catch(e){}
+  var h='';
+  Object.keys(LUCHTHAVENS).forEach(function(land){
+    h+='<div class="land"><b>'+land+'</b>';
+    LUCHTHAVENS[land].forEach(function(a){
+      var aan=opgeslagen?opgeslagen.indexOf(a[0])>-1:true;
+      h+='<label><input type="checkbox" name="o" value="'+a[0]+'"'+(aan?' checked':'')+'> '+a[1]+' <span class="alt">'+a[0]+'</span></label>';
+    });
+    h+='</div>';
+  });
+  $('#luchthavens').innerHTML=h;
+  var m='<option value="">Heel jaar</option>',nu=new Date();
+  for(var i=0;i<12;i++){
+    var d=new Date(nu.getFullYear(),nu.getMonth()+i,1);
+    var v=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+    m+='<option value="'+v+'">'+d.toLocaleDateString('nl-NL',{month:'long',year:'numeric'})+'</option>';
+  }
+  $('#maand').innerHTML=m;
+  $('#token').value=lees('tpToken')||'';
+  if($('#token').value)$('#uitleg').open=false;else $('#uitleg').open=true;
+
+  function vlag(cc){
+    if(!cc||cc.length!==2)return '';
+    return String.fromCodePoint.apply(null,cc.toUpperCase().split('').map(function(c){return 127397+c.charCodeAt(0);}));
+  }
+  function datum(s){
+    if(!s)return '';
+    var d=new Date(s);if(isNaN(d))return '';
+    return d.toLocaleDateString('nl-NL',{day:'numeric',month:'short'});
+  }
+  function isoDag(s){return s?String(s).slice(0,10):'';}
+
+  function laadNamen(){
+    if(namen)return Promise.resolve();
+    return fetch(NAMEN).then(function(r){return r.json();}).then(function(lijst){
+      namen={};lijst.forEach(function(c){namen[c.code]={n:c.name,cc:c.country_code};});
+    }).catch(function(){namen={};});
+  }
+
+  function haal(o,opt){
+    var q=new URLSearchParams({origin:o,unique:'true',sorting:'price',direct:String(opt.direct),one_way:String(opt.enkel),currency:'eur',limit:'100',page:'1',token:opt.token});
+    if(opt.maand)q.set('departure_at',opt.maand);
+    var ctl=new AbortController(),t=setTimeout(function(){ctl.abort();},20000);
+    return fetch(API+q.toString(),{signal:ctl.signal}).then(function(r){
+      clearTimeout(t);
+      return r.json().catch(function(){return {};}).then(function(j){
+        if(!r.ok||j.success===false)throw new Error(r.status===401||r.status===403?'token geweigerd':(j.error||j.message||('fout '+r.status)));
+        return j;
+      });
+    });
+  }
+
+  async function zoek(){
+    var token=$('#token').value.trim();
+    if(!token){status('Plak eerst je Travelpayouts-token.',true);$('#uitleg').open=true;return;}
+    var oris=[].slice.call(document.querySelectorAll('input[name=o]:checked')).map(function(x){return x.value;});
+    if(!oris.length){status('Kies minstens één vertrekluchthaven.',true);return;}
+    bewaar('tpToken',token);bewaar('vlOrigins',JSON.stringify(oris));
+    var opt={token:token,maand:$('#maand').value,direct:$('#direct').checked,enkel:$('#soort').value==='enkel'};
+    var max=parseFloat($('#max').value);if(!(max>0))max=Infinity;
+    $('#zoek').disabled=true;$('#lijst').innerHTML='';$('#noot').hidden=true;
+    var rijen=[],fouten=[],valuta='EUR',corsVermoeden=false;
+    for(var i=0;i<oris.length;i++){
+      status('Zoeken vanaf '+oris[i]+' ('+(i+1)+' van '+oris.length+')…');
+      try{
+        var j=await haal(oris[i],opt);
+        if(j.currency)valuta=String(j.currency).toUpperCase();
+        (j.data||[]).forEach(function(d){d._o=oris[i];rijen.push(d);});
+      }catch(e){
+        if(e instanceof TypeError)corsVermoeden=true;
+        fouten.push(oris[i]+': '+(e.name==='AbortError'?'time-out':e.message));
+      }
+    }
+    $('#zoek').disabled=false;
+    if(!rijen.length){
+      var msg=fouten.length?('Geen resultaten. '+fouten.slice(0,3).join('; ')+'.'):'Geen resultaten voor deze keuze. De bron heeft mogelijk weinig gegevens voor deze luchthaven of periode.';
+      if(corsVermoeden)msg+=' De browser kon de gegevensbron niet bereiken (offline of geblokkeerd door de bron).';
+      status(msg,true);return;
+    }
+    await laadNamen();
+    // Per bestemming de goedkoopste, met prijzen vanaf andere luchthavens erbij
+    var perDest={};
+    rijen.forEach(function(d){
+      var k=d.destination_airport||d.destination,p=+d.price;
+      if(!(p>0))return;
+      var e=perDest[k];
+      if(!e){perDest[k]={best:d,alt:{}};e=perDest[k];}
+      if(!e.alt[d._o]||p<e.alt[d._o])e.alt[d._o]=p;
+      if(p<+e.best.price)e.best=d;
+    });
+    var lijst=Object.keys(perDest).map(function(k){return {k:k,d:perDest[k].best,alt:perDest[k].alt,p:+perDest[k].best.price};})
+      .filter(function(x){return x.p<=max;}).sort(function(a,b){return a.p-b.p;});
+    if(!lijst.length){status('Niets onder € '+max+'. Verhoog de maximumprijs of kies een andere periode.',true);return;}
+    var tot=lijst.length;lijst=lijst.slice(0,80);
+    var laagste=lijst[0].p,sym=valuta==='EUR'?'€ ':valuta+' ';
+    var html=lijst.map(function(x,i){
+      var d=x.d,nm=namen[d.destination]||namen[x.k]||{},plaats=nm.n||d.destination;
+      var dag=isoDag(d.departure_at),terug=isoDag(d.return_at);
+      var q='Flights from '+d._o+' to '+(d.destination_airport||d.destination)+' on '+dag+((!opt.enkel&&terug)?' through '+terug:'');
+      var link='https://www.google.com/travel/flights?curr=EUR&q='+encodeURIComponent(q);
+      var anderen=Object.keys(x.alt).filter(function(o){return o!==d._o;}).sort(function(a,b){return x.alt[a]-x.alt[b];})
+        .slice(0,3).map(function(o){return o+' '+sym+Math.round(x.alt[o]);}).join(', ');
+      var tr=d.transfers==null?'':(d.transfers===0?'direct':d.transfers+' overstap'+(d.transfers>1?'pen':''));
+      return '<li class="rij'+(i<3?' top':'')+'"><div class="bar" style="width:'+Math.max(8,Math.round(laagste/x.p*100))+'%"></div>'+
+        '<div class="plaats">'+esc(vlag(nm.cc))+' <b>'+esc(plaats)+'</b><small>'+esc(d.destination_airport||d.destination)+'</small></div>'+
+        '<div class="prijs">'+sym+Math.round(x.p)+'</div>'+
+        '<div class="info"><span>'+esc(d._o)+' naar '+esc(d.destination_airport||d.destination)+'</span>'+
+        (datum(d.departure_at)?'<span>'+datum(d.departure_at)+(terug&&!opt.enkel?' tot '+datum(d.return_at):'')+'</span>':'')+
+        (d.airline?'<span>'+esc(d.airline)+'</span>':'')+(tr?'<span>'+tr+'</span>':'')+
+        (anderen?'<span class="alt">ook: '+esc(anderen)+'</span>':'')+'</div>'+
+        '<a href="'+link+'" target="_blank" rel="noopener">Controleer op Google Flights</a></li>';
+    }).join('');
+    $('#lijst').innerHTML=html;
+    $('#noot').hidden=false;
+    status(tot+' bestemming'+(tot===1?'':'en')+' gevonden'+(tot>80?', de goedkoopste 80 staan hieronder':'')+(fouten.length?'. Niet gelukt voor: '+fouten.map(function(f){return f.split(':')[0];}).join(', '):'')+'.');
+  }
+  $('#zoek').addEventListener('click',zoek);
+})();
+</script>
+</body>
+</html>
