@@ -1,6 +1,6 @@
 // Vakantie App - Service Worker
-// v2: network-first, zodat updates direct doorkomen; cache alleen als fallback offline
-const CACHE_NAME = 'vakantie-app-v2';
+// v3: network-first en altijd revalideren (geen HTTP-cache van 10 min van GitHub Pages); cache alleen als fallback offline
+const CACHE_NAME = 'vakantie-app-v3';
 
 const ASSETS_TO_CACHE = [
   '/Vakantie-App/',
@@ -27,7 +27,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, new URL(event.request.url).origin === self.location.origin ? { cache: 'no-cache' } : undefined)
       .then((networkResponse) => {
         if (networkResponse && networkResponse.status === 200) {
           const clone = networkResponse.clone();
