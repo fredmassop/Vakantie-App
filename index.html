@@ -120,7 +120,7 @@
   .modal { background: #fff; border-radius: 20px 20px 0 0; width: 100%; max-width: 480px; padding: 22px 20px calc(22px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 20px rgba(0,0,0,.15); max-height: 92vh; overflow-y: auto; }
   .modal h2 { font-size: 18px; margin-bottom: 14px; color: #1a1a1a; }
   .modal label { display: block; font-size: 13px; color: #6b7480; margin-bottom: 4px; margin-top: 12px; font-weight: 500; }
-  .modal input[type=text], .modal select, .modal textarea { width: 100%; padding: 11px 12px; border: 1px solid #d8dde2; border-radius: 8px; font-size: 15px; outline: none; background: #fff; font-family: inherit; }
+  .modal input[type=text], .modal input[type=date], .modal select, .modal textarea { width: 100%; padding: 11px 12px; border: 1px solid #d8dde2; border-radius: 8px; font-size: 15px; outline: none; background: #fff; font-family: inherit; }
   .modal input[type=file] { width: 100%; padding: 8px 0; font-size: 14px; }
   .modal input:focus, .modal select:focus, .modal textarea:focus { border-color: #0a7e8c; }
   .modal .btn-row { display: flex; gap: 10px; margin-top: 20px; }
@@ -221,6 +221,10 @@
     <h2>Nieuwe vakantie</h2>
     <label for="vacationName">Naam</label>
     <input type="text" id="vacationName" placeholder="Bijv. Sardinië 2026" maxlength="60">
+    <label for="vacationStart">Vertrek (optioneel)</label>
+    <input type="date" id="vacationStart">
+    <label for="vacationEnd">Terug (optioneel)</label>
+    <input type="date" id="vacationEnd">
     <label>Icoon</label>
     <div class="emoji-picker" id="emojiPicker"></div>
     <div class="btn-row">
@@ -344,11 +348,12 @@
     <h2 id="editTitle">Bewerken</h2>
     <label for="editName">Naam</label>
     <input type="text" id="editName" maxlength="80">
+    <div id="editDatesWrap"><label for="editStart">Vertrek</label><input type="date" id="editStart"><label for="editEnd">Terug</label><input type="date" id="editEnd"></div>
     <label>Icoon</label>
     <div class="emoji-picker" id="editEmojiPicker"></div>
     <label for="editEmojiCustom">Of eigen emoji (typ of plak)</label>
     <input type="text" id="editEmojiCustom" maxlength="12" placeholder="&#128512;">
-    <div id="editAutoWrap"><button type="button" class="btn-cancel" id="editEmojiAuto" style="margin-top:8px;width:100%;flex:none;padding:10px;">Automatisch icoon (op bestandstype)</button></div>
+    <div id="editAutoWrap"><button type="button" class="btn-cancel" id="editEmojiAuto" style="margin-top:8px;width:100%;flex:none;padding:10px;">Standaardicoon</button></div>
     <div id="editColorWrap"><label>Kleur</label><div class="color-picker" id="editColorPicker"></div></div>
     <div class="btn-row">
       <button class="btn-cancel" data-close>Annuleren</button>
@@ -453,6 +458,13 @@
 
   const PERSONAL_ID = '__personal__';
   const VAC_EMOJIS  = ['🏖️','✈️','🏔️','🌴','🎡','🗺️','⛵','🌍','🏠','🎪'];
+  function loadIconOv(){try{return JSON.parse(localStorage.getItem('iconOv')||'{}');}catch(e){return{};}}
+  function applyIconOv(){const o=loadIconOv();
+    for(const k in (o.cats||{})) if(DEFAULT_CATS[k]) DEFAULT_CATS[k].emoji=o.cats[k];
+    for(const k in (o.personal||{})) if(PERSONAL_CATS[k]) PERSONAL_CATS[k].emoji=o.personal[k];}
+  function saveIconOv(type,key,emoji){const o=loadIconOv();o[type]=o[type]||{};o[type][key]=emoji;
+    try{localStorage.setItem('iconOv',JSON.stringify(o));}catch(e){}}
+  applyIconOv();
   const CAT_EMOJIS  = ['🛂','🎫','💊','📸','🎒','💳','🔑','🌊','🏛️','🚢','🍽️','🏟️','🎭','🌋','🛕'];
 
   function getFileInfo(mimeType, fileName) {
@@ -487,6 +499,7 @@
   function dbGet(store,id){return new Promise((r,j)=>{const q=tx([store]).objectStore(store).get(id);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error);});}
   function dbGetAll(store){return new Promise((r,j)=>{const q=tx([store]).objectStore(store).getAll();q.onsuccess=()=>r(q.result||[]);q.onerror=()=>j(q.error);});}
   function dbPut(store,obj){return new Promise((r,j)=>{const q=tx([store],'readwrite').objectStore(store).put(obj);q.onsuccess=()=>r();q.onerror=()=>j(q.error);});}
+  function dbKeys(store){return new Promise((r,j)=>{const q=tx([store]).objectStore(store).getAllKeys();q.onsuccess=()=>r(q.result||[]);q.onerror=()=>j(q.error);});}
   function dbDelete(store,id){return new Promise((r,j)=>{const q=tx([store],'readwrite').objectStore(store).delete(id);q.onsuccess=()=>r();q.onerror=()=>j(q.error);});}
   function dbIdx(store,idx,val){return new Promise((r,j)=>{const q=tx([store]).objectStore(store).index(idx).getAll(val);q.onsuccess=()=>r(q.result||[]);q.onerror=()=>j(q.error);});}
   async function dbDeleteVacation(id){
@@ -684,7 +697,7 @@
 
   // ===== Vakantie modal =====
   function openVacationModal(){
-    S.vacEmoji=VAC_EMOJIS[0];$('#vacationName').value='';
+    S.vacEmoji=VAC_EMOJIS[0];$('#vacationName').value='';$('#vacationStart').value='';$('#vacationEnd').value='';
     renderEmojiPicker('emojiPicker',VAC_EMOJIS,S.vacEmoji,e=>{S.vacEmoji=e;});
     $('#vacationModal').classList.add('show');
     setTimeout(()=>$('#vacationName').focus(),120);
@@ -692,7 +705,12 @@
   async function saveVacation(){
     const name=$('#vacationName').value.trim();
     if(!name){toast('Geef de vakantie een naam');return;}
-    await dbPut('vacations',{id:uid(),name,emoji:S.vacEmoji,created:Date.now()});
+    const st=$('#vacationStart').value,en=$('#vacationEnd').value;
+    if(en&&!st){toast('Vul ook het vertrek in');return;}
+    if(st&&en&&en<st){toast('Terugkomst ligt voor vertrek');return;}
+    const vac={id:uid(),name,emoji:S.vacEmoji,created:Date.now()};
+    if(st)vac.start=st;if(st&&en)vac.end=en;
+    await dbPut('vacations',vac);
     closeModals();toast('Vakantie opgeslagen');render();
   }
 
@@ -797,10 +815,11 @@
     renderEmojiPicker('editEmojiPicker',EDIT_EMOJIS,editState.icon,e=>{editState.icon=e;$('#editEmojiCustom').value='';renderEditEmojis();});
   }
   function openEditModal(o){
-    editState={icon:o.icon||null,color:o.color||'none',allowAuto:!!o.allowAuto,showColor:!!o.showColor,onSave:o.onSave};
+    editState={showDates:!!o.showDates,icon:o.icon||null,color:o.color||'none',allowAuto:!!o.allowAuto,showColor:!!o.showColor,onSave:o.onSave};
     $('#editTitle').textContent=o.title;
-    $('#editName').value=o.name||'';
+    $('#editName').value=o.name||'';$('#editName').disabled=!!o.lockName;
     $('#editEmojiCustom').value='';
+    $('#editDatesWrap').style.display=o.showDates?'':'none';$('#editStart').value=o.start||'';$('#editEnd').value=o.end||'';
     $('#editAutoWrap').style.display=o.allowAuto?'':'none';
     $('#editColorWrap').style.display=o.showColor?'':'none';
     renderEditEmojis();
@@ -812,7 +831,12 @@
     const name=$('#editName').value.trim();
     if(!name){toast('Naam mag niet leeg zijn');return;}
     const cb=editState&&editState.onSave;if(!cb)return;
-    const res={name,icon:editState.icon,color:editState.color};
+    const st=$('#editStart').value,en=$('#editEnd').value;
+    if(editState.showDates){
+      if(en&&!st){toast('Vul ook het vertrek in');return;}
+      if(st&&en&&en<st){toast('Terugkomst ligt voor vertrek');return;}
+    }
+    const res={name,icon:editState.icon,color:editState.color,start:st,end:en};
     editState=null;closeModals();
     try{await cb(res);}catch(e){toast('Fout: '+e.message);}
   }
@@ -933,11 +957,11 @@
     const prev=(n.content||'').replace(/\s+/g,' ').trim().slice(0,80);
     return `<li class="note-item${clr}" data-note="${n.id}">
       <div class="note-item-head">
-        <span class="ico">📝</span>
+        <span class="ico">${n.icon||'📝'}</span>
         <span class="title">${esc(n.title||'(zonder titel)')}</span>
         <span class="note-actions">
           <button class="item-btn lock-btn ${lc}" data-lock="${n.id}" data-store="notes" title="${n.protected?'Beveiliging uitzetten':'Beveiliging inschakelen'}">${li}</button>
-          <button class="item-btn" data-nren="${n.id}">&#9998;&#65039;</button>
+          <button class="item-btn" data-nren="${n.id}" title="Naam, icoon en kleur wijzigen">&#9998;&#65039;</button>
           <button class="item-btn" data-ndel="${n.id}" style="color:#e53935;">&#10005;</button>
         </span>
       </div>
@@ -974,7 +998,8 @@
     }));
     c.querySelectorAll('[data-nren]').forEach(btn=>btn.addEventListener('click',async e=>{
       e.stopPropagation();const n=await dbGet('notes',btn.dataset.nren);
-      openRenameModal('Notitie hernoemen',n.title||'',async name=>{n.title=name;await dbPut('notes',n);toast('Hernoemd');render();});
+      openEditModal({title:'Notitie bewerken',name:n.title||'',icon:n.icon||null,allowAuto:true,showColor:true,color:n.color||'none',
+        onSave:async r=>{n.title=r.name;if(r.icon)n.icon=r.icon;else delete n.icon;n.color=r.color;await dbPut('notes',n);toast('Opgeslagen');render();}});
     }));
     c.querySelectorAll('[data-lock]').forEach(btn=>btn.addEventListener('click',async e=>{
       e.stopPropagation();await toggleLock(btn.dataset.store,btn.dataset.lock);
@@ -1025,6 +1050,24 @@
     }
   }
 
+  function parseD(s){if(!s)return null;const a=s.split('-').map(Number);return new Date(a[0],a[1]-1,a[2]);}
+  function fmtD(s){const d=parseD(s);return d?d.toLocaleDateString('nl-NL',{day:'numeric',month:'short',year:'numeric'}):'';}
+  function vacStatus(v){
+    const st=parseD(v.start);if(!st)return{phase:'none',rank:2,text:''};
+    const en=parseD(v.end)||st,t=new Date(),td=new Date(t.getFullYear(),t.getMonth(),t.getDate());
+    if(td<st){const n=Math.round((st-td)/864e5);return{phase:'upcoming',rank:1,text:n===1?'morgen':'over '+n+' dagen'};}
+    if(td<=en)return{phase:'now',rank:0,text:'nu bezig'};
+    return{phase:'past',rank:3,text:'afgelopen'};
+  }
+  function vacRange(v){return v.start?(v.end&&v.end!==v.start?fmtD(v.start)+' – '+fmtD(v.end):fmtD(v.start)):'';}
+  function vacSort(a,b){
+    const sa=vacStatus(a),sb=vacStatus(b);
+    if(sa.rank!==sb.rank)return sa.rank-sb.rank;
+    if(sa.rank<=1)return (a.start<b.start?-1:a.start>b.start?1:0);
+    if(sa.rank===3)return ((b.end||b.start)<(a.end||a.start)?-1:1);
+    return (b.created||0)-(a.created||0);
+  }
+
   async function renderList(){
     const vacs=await dbGetAll('vacations');
     const allPersonal=await dbIdx('pdfs','vacationId',PERSONAL_ID);
@@ -1053,7 +1096,7 @@
       ? vacs.filter(v => S.visibleVacations.has(v.id))
       : vacs;
     if(filteredVacs.length){
-      const sorted=filteredVacs.sort((a,b)=>(b.created||0)-(a.created||0));
+      const sorted=filteredVacs.sort(vacSort);
       const counts=await Promise.all(sorted.map(async v=>{
         const[f,n]=await Promise.all([dbIdx('pdfs','vacationId',v.id),dbIdx('notes','vacationId',v.id)]);
         return{f:f.length,n:n.length};
@@ -1062,9 +1105,11 @@
         const parts=[];
         if(counts[i].f)parts.push(`${counts[i].f} ${counts[i].f===1?'bestand':'bestanden'}`);
         if(counts[i].n)parts.push(`${counts[i].n} ${counts[i].n===1?'notitie':'notities'}`);
-        return`<div class="vacation-card" data-id="${v.id}">
+        const stt=vacStatus(v),dcol=stt.phase==='now'?'#2e7d32':stt.phase==='past'?'#8a929b':'#0a7e8c';
+        const dline=v.start?`<div class="meta" style="color:${dcol};font-weight:600;">📅 ${esc(vacRange(v))} · ${stt.text}</div>`:'';
+        return`<div class="vacation-card" data-id="${v.id}"${stt.phase==='past'?' style="opacity:.65"':''}>
           <div class="emoji">${v.emoji}</div>
-          <div class="info"><div class="name">${esc(v.name)}</div><div class="meta">${parts.join(' · ')||'Leeg'}</div></div>
+          <div class="info"><div class="name">${esc(v.name)}</div>${dline}<div class="meta">${parts.join(' · ')||'Leeg'}</div></div>
           <button class="vac-btn" data-ren="${v.id}" title="Naam en icoon wijzigen">&#9998;&#65039;</button>
           <button class="vac-btn" data-del="${v.id}" title="Verwijderen" style="color:#e53935;">&#128465;&#65039;</button>
         </div>`;
@@ -1088,8 +1133,8 @@
     }));
     c.querySelectorAll('[data-ren]').forEach(btn=>btn.addEventListener('click',async e=>{
       e.stopPropagation();const v=await dbGet('vacations',btn.dataset.ren);
-      openEditModal({title:'Vakantie bewerken',name:v.name,icon:v.emoji,allowAuto:false,showColor:false,
-        onSave:async r=>{v.name=r.name;if(r.icon)v.emoji=r.icon;await dbPut('vacations',v);toast('Opgeslagen');render();}});
+      openEditModal({title:'Vakantie bewerken',name:v.name,icon:v.emoji,allowAuto:false,showColor:false,showDates:true,start:v.start,end:v.end,
+        onSave:async r=>{v.name=r.name;if(r.icon)v.emoji=r.icon;if(r.start)v.start=r.start;else delete v.start;if(r.start&&r.end)v.end=r.end;else delete v.end;await dbPut('vacations',v);toast('Opgeslagen');render();}});
     }));
   }
 
@@ -1097,8 +1142,8 @@
     const files=(await dbIdx('pdfs','vacationId',PERSONAL_ID)).filter(f=>f.category===S.personalCat);
     const c=$('#content');
     if(!files.length){
-      c.innerHTML=`<div class="empty"><div class="ico">${PERSONAL_CATS[S.personalCat].emoji}</div><p>Nog leeg.<br>Tik op <strong>+</strong> om een document toe te voegen.<br><br><small style="color:#aaa;">Tip: schakel 🔒 in per document voor vingerafdrukbeveiliging.</small></p></div>`;
-      return;
+      c.innerHTML=`<div class="empty"><div class="ico">${PERSONAL_CATS[S.personalCat].emoji}</div><button class="item-btn" data-pedit title="Icoon wijzigen" style="font-size:20px;">&#9998;&#65039;</button><p>Nog leeg.<br>Tik op <strong>+</strong> om een document toe te voegen.<br><br><small style="color:#aaa;">Tip: schakel 🔒 in per document voor vingerafdrukbeveiliging.</small></p></div>`;
+      bindPersonalEdit(c);return;
     }
     const sorted=sortItems(files,S.sort);
     c.innerHTML=`<div class="category-section">
@@ -1106,10 +1151,17 @@
         <span class="cat-emoji">${PERSONAL_CATS[S.personalCat].emoji}</span>
         <span>${PERSONAL_CATS[S.personalCat].label}</span>
         <span class="count">${sorted.length}</span>
+        <button class="item-btn" data-pedit title="Icoon wijzigen">&#9998;&#65039;</button>
       </div>
       <ul class="pdf-list">${sorted.map(fileItemHtml).join('')}</ul>
     </div>`;
-    bindItemEvents(c);
+    bindItemEvents(c);bindPersonalEdit(c);
+  }
+  function bindPersonalEdit(c){
+    const b=c.querySelector('[data-pedit]');if(!b)return;
+    b.addEventListener('click',()=>{const key=S.personalCat,pc=PERSONAL_CATS[key];
+      openEditModal({title:'Icoon wijzigen',name:pc.label,icon:pc.emoji,lockName:true,
+        onSave:async r=>{if(r.icon){pc.emoji=r.icon;saveIconOv('personal',key,r.icon);}toast('Opgeslagen');render();}});});
   }
 
   async function renderDetail(){
@@ -1141,12 +1193,23 @@
       if(S.filterCats&&S.filterCats.size>0&&!S.filterCats.has(cat))return;
       const ci=CATS[cat]||DEFAULT_CATS.overig;
       html+=`<div class="category-section">
-        <div class="category-header"><span class="cat-emoji">${ci.emoji}</span><span>${esc(ci.label)}</span><span class="count">${groups[cat].length}</span></div>
+        <div class="category-header"><span class="cat-emoji">${ci.emoji}</span><span>${esc(ci.label)}</span><span class="count">${groups[cat].length}</span><button class="item-btn" data-cedit="${cat}" title="Icoon wijzigen">&#9998;&#65039;</button></div>
         <ul class="pdf-list">${sortItems(groups[cat],S.sort).map(fileItemHtml).join('')}</ul>
       </div>`;
     });
     c.innerHTML=html;
     bindItemEvents(c);
+    c.querySelectorAll('[data-cedit]').forEach(b=>b.addEventListener('click',async()=>{
+      const key=b.dataset.cedit;const v2=await dbGet('vacations',S.vacId);
+      const cc=((v2&&v2.customCategories)||[]).find(x=>x.id===key);
+      if(cc){
+        openEditModal({title:'Categorie bewerken',name:cc.label,icon:cc.emoji,
+          onSave:async r=>{cc.label=r.name;if(r.icon)cc.emoji=r.icon;await dbPut('vacations',v2);toast('Opgeslagen');render();}});
+      }else if(DEFAULT_CATS[key]){
+        openEditModal({title:'Icoon wijzigen (geldt voor alle vakanties)',name:DEFAULT_CATS[key].label,icon:DEFAULT_CATS[key].emoji,lockName:true,
+          onSave:async r=>{if(r.icon){DEFAULT_CATS[key].emoji=r.icon;saveIconOv('cats',key,r.icon);}toast('Opgeslagen');render();}});
+      }
+    }));
   }
 
   async function renderSearch(){
@@ -1162,7 +1225,7 @@
     let html='';
     if(mv.length){html+=`<div class="section-label">Vakanties</div><div class="vacation-grid" style="margin-bottom:16px;">${mv.map(v=>`<div class="vacation-card" data-id="${v.id}"><div class="emoji">${v.emoji}</div><div class="info"><div class="name">${esc(v.name)}</div><div class="meta">Vakantie</div></div></div>`).join('')}</div>`;}
     if(mf.length){html+=`<div class="section-label">Bestanden</div><div class="category-section" style="margin-bottom:16px;"><ul class="pdf-list">${mf.map(f=>{const v=vacMap[f.vacationId];const fi=getFileInfo(f.mimeType,f.fileName||f.name);return`<li class="pdf-item" data-file="${f.id}"><span class="pdf-icon">${f.icon||fi.icon}</span><span class="pdf-name">${esc(f.name)}<br><small style="color:#6b7480;font-size:12px;">${v?esc(v.name):''}</small></span></li>`;}).join('')}</ul></div>`;}
-    if(mn.length){html+=`<div class="section-label">Notities</div><div class="category-section"><ul class="pdf-list">${mn.map(n=>{const v=vacMap[n.vacationId];const prev=(n.content||'').replace(/\s+/g,' ').trim().slice(0,60);return`<li class="note-item" data-note="${n.id}"><div class="note-item-head"><span class="ico">📝</span><span class="title">${esc(n.title||'(zonder titel)')}</span></div><div class="preview">${esc(prev)}${prev?' · ':''}<em>${v?esc(v.name):''}</em></div></li>`;}).join('')}</ul></div>`;}
+    if(mn.length){html+=`<div class="section-label">Notities</div><div class="category-section"><ul class="pdf-list">${mn.map(n=>{const v=vacMap[n.vacationId];const prev=(n.content||'').replace(/\s+/g,' ').trim().slice(0,60);return`<li class="note-item" data-note="${n.id}"><div class="note-item-head"><span class="ico">${n.icon||'📝'}</span><span class="title">${esc(n.title||'(zonder titel)')}</span></div><div class="preview">${esc(prev)}${prev?' · ':''}<em>${v?esc(v.name):''}</em></div></li>`;}).join('')}</ul></div>`;}
     c.innerHTML=html;
     c.querySelectorAll('.vacation-card').forEach(el=>el.addEventListener('click',()=>{S.vacId=el.dataset.id;S.view='vacation';$('#searchWrap').classList.remove('show');render();}));
     c.querySelectorAll('.pdf-item').forEach(el=>el.addEventListener('click',async()=>{const f=await dbGet('pdfs',el.dataset.file);if(f){if(f.protected && S.bioAvailable){const ok=await checkBio();if(!ok)return;}openFileViewer(f);}}));
@@ -1490,21 +1553,33 @@
   }
   async function exportData(){
     toast('Exporteren...');
-    const[vacations,pdfs,notes]=await Promise.all([dbGetAll('vacations'),dbGetAll('pdfs'),dbGetAll('notes')]);
-    const pdfsExp=pdfs.map(f=>({...f,data:f.data?bufToB64(f.data):null}));
-    const payload={version:1,exported:new Date().toISOString(),vacations,pdfs:pdfsExp,notes};
-    const blob=new Blob([JSON.stringify(payload)],{type:'application/json'});
-    const url=URL.createObjectURL(blob);
-    const a=document.createElement('a');
-    a.href=url;a.download='vakantieapp-backup-'+new Date().toISOString().slice(0,10)+'.json';
-    a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-    toast('✅ Export klaar!');
+    try{
+      const[vacations,notes,ids]=await Promise.all([dbGetAll('vacations'),dbGetAll('notes'),dbKeys('pdfs')]);
+      const parts=[new Blob(['{"version":1,"exported":'+JSON.stringify(new Date().toISOString())+',"vacations":'+JSON.stringify(vacations)+',"notes":'+JSON.stringify(notes)+',"settings":'+JSON.stringify(loadIconOv())+',"pdfs":['])];
+      let n=0;
+      for(const id of ids){
+        const f=await dbGet('pdfs',id);if(!f)continue;
+        let data=null;
+        if(f.data){const buf=f.data instanceof ArrayBuffer?f.data:await new Response(f.data).arrayBuffer();data=bufToB64(buf);}
+        parts.push(new Blob([(n++?',':'')+JSON.stringify({...f,data})]));
+      }
+      parts.push(new Blob([']}']));
+      const blob=new Blob(parts,{type:'application/json'});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');
+      a.href=url;a.download='vakantieapp-backup-'+new Date().toISOString().slice(0,10)+'.json';
+      document.body.appendChild(a);a.click();document.body.removeChild(a);
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+      try{localStorage.setItem('lastBackup',String(Date.now()));}catch(e){}
+      toast('✅ Export klaar!');
+    }catch(e){toast('❌ Export mislukt: '+e.message);}
   }
   async function importData(file){
     try{
       const text=await file.text();
       const payload=JSON.parse(text);
       if(!payload.version||!payload.vacations){toast('❌ Ongeldig bestand');return;}
+      if(payload.settings){try{localStorage.setItem('iconOv',JSON.stringify(payload.settings));applyIconOv();}catch(e){}}
       let count=0;
       for(const v of payload.vacations){await dbPut('vacations',v);count++;}
       for(const f of payload.pdfs){f.data=f.data?b64ToBuf(f.data):null;await dbPut('pdfs',f);count++;}
@@ -1522,12 +1597,15 @@
   (async()=>{
     try{
       await openDB();
+      try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
       S.bioAvailable=await isBioAvailable();
       loadStartFilter();
       render();
       // Toon startfilter als er vakanties zijn en de filter nog niet is ingesteld
       const vacs = await dbGetAll('vacations');
       const hasContent = vacs.length > 0;
+      const lb=+(localStorage.getItem('lastBackup')||0);
+      if(hasContent&&(!lb||Date.now()-lb>30*864e5))setTimeout(()=>toast('💾 Tip: maak een back-up via Opties → Export'),1500);
       if(hasContent && !localStorage.getItem('sfShownBefore')){
         localStorage.setItem('sfShownBefore','1');
         setTimeout(()=>openStartFilter(), 400);
