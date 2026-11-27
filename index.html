@@ -338,6 +338,25 @@
   </div>
 </div>
 
+<!-- Bewerken (naam, icoon, kleur) -->
+<div class="modal-overlay" id="editModal">
+  <div class="modal">
+    <h2 id="editTitle">Bewerken</h2>
+    <label for="editName">Naam</label>
+    <input type="text" id="editName" maxlength="80">
+    <label>Icoon</label>
+    <div class="emoji-picker" id="editEmojiPicker"></div>
+    <label for="editEmojiCustom">Of eigen emoji (typ of plak)</label>
+    <input type="text" id="editEmojiCustom" maxlength="12" placeholder="&#128512;">
+    <div id="editAutoWrap"><button type="button" class="btn-cancel" id="editEmojiAuto" style="margin-top:8px;width:100%;flex:none;padding:10px;">Automatisch icoon (op bestandstype)</button></div>
+    <div id="editColorWrap"><label>Kleur</label><div class="color-picker" id="editColorPicker"></div></div>
+    <div class="btn-row">
+      <button class="btn-cancel" data-close>Annuleren</button>
+      <button class="btn-confirm" id="editSave">Opslaan</button>
+    </div>
+  </div>
+</div>
+
 <!-- PDF Viewer -->
 <div class="pdf-viewer" id="pdfViewer">
   <div class="viewer-toolbar">
@@ -766,6 +785,38 @@
     if(renameCb){await renameCb(name);renameCb=null;}closeModals();
   }
 
+  // ===== Bewerken-modal (naam, icoon, kleur) =====
+  const EDIT_EMOJIS=['📄','🖼️','📝','📊','🧾','🎫','🗺️','📌','📎','🛂','💳','🛡️','🔑','🏨','✈️','🚗','🅿️','🚆','⛵','🎯','🍽️','📸','🎭','🏖️','🏔️','🌴','🌍','🏠','🎡','🎒','💊','📞','⭐','❤️','⚠️'];
+  let editState=null;
+  function firstGrapheme(v){
+    v=(v||'').trim();if(!v)return '';
+    try{if(window.Intl&&Intl.Segmenter){const it=new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(v)[Symbol.iterator]().next();return it.value?it.value.segment:'';}}catch(e){}
+    return Array.from(v)[0]||'';
+  }
+  function renderEditEmojis(){
+    renderEmojiPicker('editEmojiPicker',EDIT_EMOJIS,editState.icon,e=>{editState.icon=e;$('#editEmojiCustom').value='';renderEditEmojis();});
+  }
+  function openEditModal(o){
+    editState={icon:o.icon||null,color:o.color||'none',allowAuto:!!o.allowAuto,showColor:!!o.showColor,onSave:o.onSave};
+    $('#editTitle').textContent=o.title;
+    $('#editName').value=o.name||'';
+    $('#editEmojiCustom').value='';
+    $('#editAutoWrap').style.display=o.allowAuto?'':'none';
+    $('#editColorWrap').style.display=o.showColor?'':'none';
+    renderEditEmojis();
+    if(o.showColor)renderColorPicker('editColorPicker',editState.color,c=>{editState.color=c;});
+    $('#editModal').classList.add('show');
+    setTimeout(()=>{const i=$('#editName');i.focus();i.select();},120);
+  }
+  async function saveEdit(){
+    const name=$('#editName').value.trim();
+    if(!name){toast('Naam mag niet leeg zijn');return;}
+    const cb=editState&&editState.onSave;if(!cb)return;
+    const res={name,icon:editState.icon,color:editState.color};
+    editState=null;closeModals();
+    try{await cb(res);}catch(e){toast('Fout: '+e.message);}
+  }
+
   // ===== Viewers =====
   let pdfDoc=null,pdfScale=1.2,blobUrl=null,imgBlobUrl=null,pdfFallback=false;
   let currentViewerFile=null; // voor delen
@@ -868,10 +919,10 @@
     const lc=f.protected?'locked':'unlocked';
     const li=f.protected?'🔒':'🔓';
     return `<li class="pdf-item${clr}" data-file="${f.id}">
-      <span class="pdf-icon">${fi.icon}</span>
+      <span class="pdf-icon">${f.icon||fi.icon}</span>
       <span class="pdf-name">${esc(f.name)}</span>
       <button class="item-btn lock-btn ${lc}" data-lock="${f.id}" data-store="pdfs" title="${f.protected?'Beveiliging uitzetten':'Beveiliging inschakelen'}">${li}</button>
-      <button class="item-btn" data-fren="${f.id}" title="Hernoemen">&#9998;&#65039;</button>
+      <button class="item-btn" data-fren="${f.id}" title="Naam, icoon en kleur wijzigen">&#9998;&#65039;</button>
       <button class="item-btn" data-fdel="${f.id}" title="Verwijderen" style="color:#e53935;">&#10005;</button>
     </li>`;
   }
@@ -907,7 +958,9 @@
     }));
     c.querySelectorAll('[data-fren]').forEach(btn=>btn.addEventListener('click',async e=>{
       e.stopPropagation();const f=await dbGet('pdfs',btn.dataset.fren);
-      openRenameModal('Bestand hernoemen',f.name,async name=>{f.name=name;await dbPut('pdfs',f);toast('Hernoemd');render();});
+      const fi=getFileInfo(f.mimeType,f.fileName||f.name);
+      openEditModal({title:'Bestand bewerken',name:f.name,icon:f.icon||null,autoIcon:fi.icon,allowAuto:true,showColor:true,color:f.color||'none',
+        onSave:async r=>{f.name=r.name;if(r.icon)f.icon=r.icon;else delete f.icon;f.color=r.color;await dbPut('pdfs',f);toast('Opgeslagen');render();}});
     }));
     c.querySelectorAll('.note-item').forEach(el=>el.addEventListener('click',async e=>{
       if(e.target.closest('[data-ndel],[data-nren],[data-lock]'))return;
@@ -1012,7 +1065,7 @@
         return`<div class="vacation-card" data-id="${v.id}">
           <div class="emoji">${v.emoji}</div>
           <div class="info"><div class="name">${esc(v.name)}</div><div class="meta">${parts.join(' · ')||'Leeg'}</div></div>
-          <button class="vac-btn" data-ren="${v.id}" title="Hernoemen">&#9998;&#65039;</button>
+          <button class="vac-btn" data-ren="${v.id}" title="Naam en icoon wijzigen">&#9998;&#65039;</button>
           <button class="vac-btn" data-del="${v.id}" title="Verwijderen" style="color:#e53935;">&#128465;&#65039;</button>
         </div>`;
       }).join('')}</div>`;
@@ -1035,7 +1088,8 @@
     }));
     c.querySelectorAll('[data-ren]').forEach(btn=>btn.addEventListener('click',async e=>{
       e.stopPropagation();const v=await dbGet('vacations',btn.dataset.ren);
-      openRenameModal('Vakantie hernoemen',v.name,async name=>{v.name=name;await dbPut('vacations',v);toast('Hernoemd');render();});
+      openEditModal({title:'Vakantie bewerken',name:v.name,icon:v.emoji,allowAuto:false,showColor:false,
+        onSave:async r=>{v.name=r.name;if(r.icon)v.emoji=r.icon;await dbPut('vacations',v);toast('Opgeslagen');render();}});
     }));
   }
 
@@ -1107,7 +1161,7 @@
     if(!mv.length&&!mf.length&&!mn.length){c.innerHTML=`<div class="empty"><div class="ico">🔍</div><p>Geen resultaten voor "<strong>${esc(S.q)}</strong>".</p></div>`;return;}
     let html='';
     if(mv.length){html+=`<div class="section-label">Vakanties</div><div class="vacation-grid" style="margin-bottom:16px;">${mv.map(v=>`<div class="vacation-card" data-id="${v.id}"><div class="emoji">${v.emoji}</div><div class="info"><div class="name">${esc(v.name)}</div><div class="meta">Vakantie</div></div></div>`).join('')}</div>`;}
-    if(mf.length){html+=`<div class="section-label">Bestanden</div><div class="category-section" style="margin-bottom:16px;"><ul class="pdf-list">${mf.map(f=>{const v=vacMap[f.vacationId];const fi=getFileInfo(f.mimeType,f.fileName||f.name);return`<li class="pdf-item" data-file="${f.id}"><span class="pdf-icon">${fi.icon}</span><span class="pdf-name">${esc(f.name)}<br><small style="color:#6b7480;font-size:12px;">${v?esc(v.name):''}</small></span></li>`;}).join('')}</ul></div>`;}
+    if(mf.length){html+=`<div class="section-label">Bestanden</div><div class="category-section" style="margin-bottom:16px;"><ul class="pdf-list">${mf.map(f=>{const v=vacMap[f.vacationId];const fi=getFileInfo(f.mimeType,f.fileName||f.name);return`<li class="pdf-item" data-file="${f.id}"><span class="pdf-icon">${f.icon||fi.icon}</span><span class="pdf-name">${esc(f.name)}<br><small style="color:#6b7480;font-size:12px;">${v?esc(v.name):''}</small></span></li>`;}).join('')}</ul></div>`;}
     if(mn.length){html+=`<div class="section-label">Notities</div><div class="category-section"><ul class="pdf-list">${mn.map(n=>{const v=vacMap[n.vacationId];const prev=(n.content||'').replace(/\s+/g,' ').trim().slice(0,60);return`<li class="note-item" data-note="${n.id}"><div class="note-item-head"><span class="ico">📝</span><span class="title">${esc(n.title||'(zonder titel)')}</span></div><div class="preview">${esc(prev)}${prev?' · ':''}<em>${v?esc(v.name):''}</em></div></li>`;}).join('')}</ul></div>`;}
     c.innerHTML=html;
     c.querySelectorAll('.vacation-card').forEach(el=>el.addEventListener('click',()=>{S.vacId=el.dataset.id;S.view='vacation';$('#searchWrap').classList.remove('show');render();}));
@@ -1203,6 +1257,13 @@
   $('#catName').addEventListener('keydown',e=>{if(e.key==='Enter')saveCat();});
   $('#renameSave').addEventListener('click',saveRename);
   $('#renameInput').addEventListener('keydown',e=>{if(e.key==='Enter')saveRename();});
+  $('#editSave').addEventListener('click',saveEdit);
+  $('#editName').addEventListener('keydown',e=>{if(e.key==='Enter')saveEdit();});
+  $('#editEmojiCustom').addEventListener('input',e=>{
+    const g=firstGrapheme(e.target.value);
+    if(g){editState.icon=g;renderEditEmojis();}
+  });
+  $('#editEmojiAuto').addEventListener('click',()=>{editState.icon=null;$('#editEmojiCustom').value='';renderEditEmojis();toast('Automatisch icoon');});
   // ===== Handleiding =====
   const HELP_TABS = {
     start: {
